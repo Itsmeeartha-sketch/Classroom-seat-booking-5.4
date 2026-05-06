@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Classroom Seating System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600&display=swap');
+        
+        body {
+            font-family: 'Sarabun', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        .classroom-canvas {
+            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+            background-size: 20px 20px;
+            position: relative;
+            min-height: 500px;
+            overflow: hidden;
+            border-radius: 1rem;
+        }
+
+        .desk {
+            position: absolute;
+            transition: transform 0.1s, box-shadow 0.2s;
+            cursor: pointer;
+            user-select: none;
+            touch-action: none;
+        }
+
+        .desk:active {
+            transform: scale(1.05);
+            z-index: 50;
+        }
+
+        .desk-admin { cursor: move; }
+        
+        .status-occupied { background-color: #ef4444 !important; border-color: #b91c1c; }
+        .status-available { background-color: #3b82f6 !important; border-color: #1d4ed8; }
+        .status-selected { background-color: #10b981 !important; border-color: #047857; }
+
+        @media (max-width: 640px) {
+            .classroom-canvas { min-height: 400px; }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto">
+        <!-- Header -->
+        <div class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-slate-800">ระบบจองโต๊ะเรียน</h1>
+                <p class="text-slate-500">จัดการที่นั่งและจองคลาสเรียนออนไลน์</p>
+            </div>
+            
+            <div class="flex gap-2">
+                <button id="userModeBtn" class="px-4 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700 transition active">
+                    <i class="fas fa-user mr-2"></i>โหมดนักเรียน
+                </button>
+                <button id="adminModeBtn" class="px-4 py-2 bg-slate-200 text-slate-700 rounded-lg hover:bg-slate-300 transition">
+                    <i class="fas fa-user-shield mr-2"></i>แอดมิน
+                </button>
+            </div>
+        </div>
+
+        <!-- Admin Controls (Hidden by default) -->
+        <div id="adminPanel" class="hidden mb-6 p-4 bg-white rounded-xl shadow-sm border border-slate-200 flex-wrap gap-4 items-end">
+            <div>
+                <label class="block text-sm font-semibold text-slate-600 mb-1">ชื่อโต๊ะ</label>
+                <input type="text" id="deskName" placeholder="เช่น A1" class="border p-2 rounded-md w-32 focus:ring-2 focus:ring-blue-400 outline-none">
+            </div>
+            <button onclick="addNewDesk()" class="bg-green-500 text-white px-6 py-2 rounded-md hover:bg-green-600">
+                <i class="fas fa-plus mr-2"></i>เพิ่มโต๊ะ
+            </button>
+            <button onclick="saveLayout()" class="bg-indigo-600 text-white px-6 py-2 rounded-md hover:bg-indigo-700">
+                <i class="fas fa-save mr-2"></i>บันทึกผังที่นั่ง
+            </button>
+            <button onclick="clearData()" class="bg-red-100 text-red-600 px-4 py-2 rounded-md hover:bg-red-200 ml-auto">
+                รีเซ็ตข้อมูลทั้งหมด
+            </button>
+        </div>
+
+        <!-- Main Workspace -->
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-8">
+            <!-- Canvas -->
+            <div class="lg:col-span-3">
+                <div class="bg-white p-2 rounded-2xl shadow-lg border border-slate-200">
+                    <div class="bg-slate-100 p-3 mb-2 rounded-t-xl text-center text-slate-400 text-sm font-bold">
+                        กระดานหน้าห้อง / หน้าชั้นเรียน
+                    </div>
+                    <div id="canvas" class="classroom-canvas bg-white border-2 border-dashed border-slate-200">
+                        <!-- Desks will be injected here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Booking Sidebar -->
+            <div class="lg:col-span-1">
+                <div id="bookingCard" class="bg-white p-6 rounded-2xl shadow-lg border border-slate-200 sticky top-8">
+                    <h2 class="text-xl font-bold text-slate-800 mb-4">รายละเอียดการจอง</h2>
+                    <div id="selectionInfo" class="text-slate-500 mb-6 italic text-sm">
+                        กรุณาเลือกโต๊ะที่ว่างบนแผนผัง...
+                    </div>
+                    <div id="bookingForm" class="hidden space-y-4">
+                        <div>
+                            <label class="block text-sm font-semibold text-slate-600">ชื่อ-นามสกุล</label>
+                            <input type="text" id="studentName" class="w-full border p-2 rounded-md mt-1 outline-none focus:ring-2 focus:ring-blue-400">
+                        </div>
+                        <div class="p-3 bg-blue-50 rounded-lg border border-blue-100">
+                            <span class="text-blue-800 font-bold">โต๊ะที่เลือก: </span>
+                            <span id="selectedDeskDisplay" class="text-blue-600"></span>
+                        </div>
+                        <button onclick="confirmBooking()" class="w-full bg-blue-600 text-white py-3 rounded-xl font-bold shadow-lg shadow-blue-200 hover:bg-blue-700 transition">
+                            ยืนยันการจอง
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let desks = JSON.parse(localStorage.getItem('classroom_desks')) || [];
+        let isAdmin = false;
+        let selectedDeskId = null;
+
+        const canvas = document.getElementById('canvas');
+        const adminPanel = document.getElementById('adminPanel');
+        const bookingForm = document.getElementById('bookingForm');
+        const selectionInfo = document.getElementById('selectionInfo');
+
+        // Initialize System
+        function init() {
+            renderDesks();
+            setupModeSwitching();
+        }
+
+        function renderDesks() {
+            canvas.innerHTML = '';
+            desks.forEach(desk => {
+                const el = document.createElement('div');
+                el.className = `desk w-14 h-14 md:w-16 md:h-16 rounded-lg shadow-md border-2 flex items-center justify-center text-white font-bold text-xs md:text-sm ${isAdmin ? 'desk-admin' : ''} ${desk.occupied ? 'status-occupied' : 'status-available'}`;
+                el.style.left = desk.x + 'px';
+                el.style.top = desk.y + 'px';
+                el.innerHTML = `<div>${desk.name}</div>${desk.occupied ? '<div class="absolute -top-2 -right-2 text-red-500 bg-white rounded-full w-5 h-5 flex items-center justify-center border border-red-200"><i class="fas fa-times"></i></div>' : ''}`;
+                
+                if (isAdmin) {
+                    makeDraggable(el, desk);
+                    // Double click to delete
+                    el.ondblclick = () => deleteDesk(desk.id);
+                } else {
+                    el.onclick = () => selectDesk(desk);
+                }
+                
+                canvas.appendChild(el);
+            });
+        }
+
+        // Admin: Drag and Drop Logic
+        function makeDraggable(el, deskObj) {
+            let pos1 = 0, pos2 = 0, pos3 = 0, pos4 = 0;
+            
+            el.onmousedown = dragMouseDown;
+            el.ontouchstart = dragMouseDown;
+
+            function dragMouseDown(e) {
+                e = e || window.event;
+                if (e.type === 'touchstart') {
+                    pos3 = e.touches[0].clientX;
+                    pos4 = e.touches[0].clientY;
+                } else {
+                    pos3 = e.clientX;
+                    pos4 = e.clientY;
+                }
+                document.onmouseup = closeDragElement;
+                document.ontouchend = closeDragElement;
+                document.onmousemove = elementDrag;
+                document.ontouchmove = elementDrag;
+            }
+
+            function elementDrag(e) {
+                e = e || window.event;
+                let clientX, clientY;
+                if (e.type === 'touchmove') {
+                    clientX = e.touches[0].clientX;
+                    clientY = e.touches[0].clientY;
+                } else {
+                    clientX = e.clientX;
+                    clientY = e.clientY;
+                }
+                pos1 = pos3 - clientX;
+                pos2 = pos4 - clientY;
+                pos3 = clientX;
+                pos4 = clientY;
+                
+                let newX = el.offsetLeft - pos1;
+                let newY = el.offsetTop - pos2;
+
+                // Boundary check
+                if (newX >= 0 && newX <= canvas.offsetWidth - el.offsetWidth) {
+                    el.style.left = newX + "px";
+                    deskObj.x = newX;
+                }
+                if (newY >= 0 && newY <= canvas.offsetHeight - el.offsetHeight) {
+                    el.style.top = newY + "px";
+                    deskObj.y = newY;
+                }
+            }
+
+            function closeDragElement() {
+                document.onmouseup = null;
+                document.onmousemove = null;
+                document.ontouchend = null;
+                document.ontouchmove = null;
+            }
+        }
+
+        // Core Functions
+        function addNewDesk() {
+            const name = document.getElementById('deskName').value || (desks.length + 1);
+            const newDesk = {
+                id: Date.now(),
+                name: name,
+                x: 20,
+                y: 20,
+                occupied: false,
+                studentName: ''
+            };
+            desks.push(newDesk);
+            renderDesks();
+            document.getElementById('deskName').value = '';
+        }
+
+        function deleteDesk(id) {
+            if(confirm('ต้องการลบโต๊ะนี้ใช่หรือไม่?')) {
+                desks = desks.filter(d => d.id !== id);
+                renderDesks();
+            }
+        }
+
+        function selectDesk(desk) {
+            if (desk.occupied) {
+                alert(`โต๊ะ ${desk.name} ถูกจองแล้วโดยคุณ ${desk.studentName}`);
+                return;
+            }
+            selectedDeskId = desk.id;
+            
+            // UI Update
+            document.querySelectorAll('.desk').forEach(d => d.classList.remove('status-selected'));
+            event.currentTarget.classList.add('status-selected');
+            
+            selectionInfo.classList.add('hidden');
+            bookingForm.classList.remove('hidden');
+            document.getElementById('selectedDeskDisplay').innerText = desk.name;
+        }
+
+        function confirmBooking() {
+            const name = document.getElementById('studentName').value;
+            if (!name) return alert('กรุณากรอกชื่อผู้จอง');
+
+            const deskIndex = desks.findIndex(d => d.id === selectedDeskId);
+            desks[deskIndex].occupied = true;
+            desks[deskIndex].studentName = name;
+            
+            saveLayout();
+            alert('จองที่นั่งสำเร็จ!');
+            
+            // Reset Form
+            document.getElementById('studentName').value = '';
+            bookingForm.classList.add('hidden');
+            selectionInfo.classList.remove('hidden');
+            renderDesks();
+        }
+
+        function saveLayout() {
+            localStorage.setItem('classroom_desks', JSON.stringify(desks));
+            if(isAdmin) alert('บันทึกตำแหน่งเรียบร้อยแล้ว');
+        }
+
+        function clearData() {
+            if(confirm('ต้องการล้างข้อมูลทั้งหมด?')) {
+                localStorage.removeItem('classroom_desks');
+                desks = [];
+                renderDesks();
+            }
+        }
+
+        // UI Logic
+        function setupModeSwitching() {
+            const uBtn = document.getElementById('userModeBtn');
+            const aBtn = document.getElementById('adminModeBtn');
+
+            uBtn.onclick = () => {
+                isAdmin = false;
+                adminPanel.classList.add('hidden');
+                uBtn.classList.add('bg-blue-600', 'text-white');
+                uBtn.classList.remove('bg-slate-200');
+                aBtn.classList.add('bg-slate-200');
+                aBtn.classList.remove('bg-slate-800', 'text-white');
+                renderDesks();
+            };
+
+            aBtn.onclick = () => {
+                isAdmin = true;
+                adminPanel.classList.remove('hidden');
+                aBtn.classList.add('bg-slate-800', 'text-white');
+                aBtn.classList.remove('bg-slate-200');
+                uBtn.classList.add('bg-slate-200');
+                uBtn.classList.remove('bg-blue-600', 'text-white');
+                renderDesks();
+            };
+        }
+
+        init();
+    </script>
+</body>
+</html>
